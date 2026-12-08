@@ -206,6 +206,58 @@ testLocator({
   ],
 })
 
+defineTest({
+  name: 'automatic content detection with Oxide respects tailwindCSS.files.exclude',
+  fs: {
+    'package.json': json`
+      {
+        "dependencies": {
+          "tailwindcss": "4.1.0",
+          "@tailwindcss/oxide": "4.1.0"
+        }
+      }
+    `,
+    'index.html': html`<div class="flex">Test</div>`,
+    'biggen/index.html': html`<div class="flex">Excluded</div>`,
+    'src/app.css': css`
+      @import 'tailwindcss';
+    `,
+    'src/components/example.html': html`<div class="underline">Test</div>`,
+  },
+  prepare,
+  async handle({ search }) {
+    let settings = {
+      tailwindCSS: {
+        files: {
+          // `**/node_modules` is kept so that the installed dependencies don't
+          // produce extra configs. `**/biggen/**` is what this test exercises.
+          exclude: ['**/node_modules', '**/biggen/**'],
+        },
+      },
+    } as Partial<Settings>
+
+    let projects = await search(settings)
+    expect(projects).toHaveLength(1)
+
+    let content = (projects[0].documentSelector ?? [])
+      .filter((selector) => selector.priority === 1 /** content */)
+      .map((selector) => selector.pattern)
+      .sort()
+
+    // Content detection still works for files that are not excluded.
+    expect(content).toContain('/index.html')
+    expect(content).toContain('/package.json')
+    expect(content).toContain('/src/components/example.html')
+
+    // Excluded files are not part of the content detection results. Note:
+    // the Oxide scanner may still return a collapsed glob that *covers*
+    // excluded directories (its glob inference is not negation-aware; the
+    // same happens for `@source not "…"` today), but the excluded files
+    // themselves are gone from the results.
+    expect(content).not.toContain('/biggen/index.html')
+  },
+})
+
 testLocator({
   name: 'automatic content detection with custom sources',
   fs: {
