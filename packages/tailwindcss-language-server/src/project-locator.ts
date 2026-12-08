@@ -232,6 +232,7 @@ export class ProjectLocator {
       tailwind.features,
       this.resolver,
       session,
+      this.settings.tailwindCSS.files.exclude,
     )
 
     return {
@@ -535,10 +536,11 @@ function contentSelectorsFromConfig(
   features: Feature[],
   resolver: Resolver,
   session: OxideSession,
+  exclude: string[],
   actualConfig?: any,
 ): AsyncIterable<DocumentSelector> {
   if (entry.type === 'css') {
-    return contentSelectorsFromCssConfig(entry, resolver, session)
+    return contentSelectorsFromCssConfig(entry, resolver, session, exclude)
   }
 
   if (entry.type === 'js') {
@@ -598,6 +600,7 @@ async function* contentSelectorsFromCssConfig(
   entry: ConfigEntry,
   resolver: Resolver,
   session: OxideSession,
+  exclude: string[],
 ): AsyncIterable<DocumentSelector> {
   let auto = false
   for (let item of entry.content) {
@@ -623,6 +626,7 @@ async function* contentSelectorsFromCssConfig(
         sources,
         resolver,
         session,
+        exclude,
       )) {
         yield {
           pattern,
@@ -639,6 +643,7 @@ async function* detectContentFiles(
   sources: SourcePattern[],
   resolver: Resolver,
   session: OxideSession,
+  exclude: string[] = [],
 ): AsyncIterable<string> {
   try {
     let oxidePath = await resolver.resolveJsId('@tailwindcss/oxide', base)
@@ -650,11 +655,18 @@ async function* detectContentFiles(
       oxidePath,
       oxideVersion: oxidePackageJson.version,
       basePath: base,
-      sources: sources.map((source) => ({
-        base: path.dirname(inputFile),
-        pattern: source.pattern,
-        negated: source.negated,
-      })),
+      sources: [
+        // Excluded files and directories are translated into negated sources so
+        // that the Oxide scanner skips them, in the same way `@source not "…"`
+        // excludes them. Negated patterns are listed first, matching how the
+        // document selectors are ordered below.
+        ...exclude.map((pattern) => ({ base, pattern, negated: true })),
+        ...sources.map((source) => ({
+          base: path.dirname(inputFile),
+          pattern: source.pattern,
+          negated: source.negated,
+        })),
+      ],
     })
 
     // This isn't a v4 project
@@ -843,6 +855,7 @@ export async function calculateDocumentSelectors(
   features: Feature[],
   resolver: Resolver,
   session?: OxideSession,
+  exclude: string[] = [],
   actualConfig?: any,
 ) {
   let hasTemporarySession = false
@@ -876,6 +889,7 @@ export async function calculateDocumentSelectors(
     features,
     resolver,
     session,
+    exclude,
     actualConfig,
   )) {
     selectors.push(selector)
