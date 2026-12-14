@@ -1,7 +1,9 @@
 import { expect } from 'vitest'
-import { css, defineTest } from '../../src/testing'
+import { css, defineTest, json } from '../../src/testing'
 import { createClient } from '../utils/client'
 import { SymbolKind } from 'vscode-languageserver'
+import * as fs from 'node:fs/promises'
+import dedent from 'dedent'
 
 defineTest({
   name: '@custom-variant',
@@ -350,6 +352,69 @@ defineTest({
         },
       },
     ])
+  },
+})
+
+defineTest({
+  name: 'Resolve package imports in @reference and @import links',
+  skipNPM: true,
+  fs: {
+    'package.json': json`
+      {
+        "imports": {
+          "#theme.css": "./src/theme.css",
+          "#brand": { "style": "./src/theme.css", "default": "./src/plain.css" }
+        }
+      }
+    `,
+    'src/plain.css': '',
+    'src/theme.css': css`
+      @theme {
+        --color-brand: red;
+      }
+    `,
+  },
+  prepare: async ({ root }) => ({ client: await createClient({ server: 'css', root }) }),
+  handle: async ({ root, client }) => {
+    let doc = await client.open({
+      lang: 'tailwindcss',
+      name: 'src/app.css',
+      // Keep the directive case and line breaks when formatting this test.
+      text: dedent`
+        @reference "#theme.css";
+        @import "./plain.css";
+        @import '#brand';
+        @IMPORT '#brand';
+        @reference
+          /* local */ '#theme.css';
+        @reference "#missing.css";
+        .foo {
+          clip-path: url('#theme.css');
+        }
+      `,
+    })
+
+    expect(await doc.links()).toMatchObject([
+      {
+        target: '{workspace:default}/src/theme.css',
+        range: { start: { line: 0, character: 11 }, end: { line: 0, character: 23 } },
+      },
+      { target: '{workspace:default}/src/plain.css' },
+      { target: '{workspace:default}/src/theme.css' },
+      { target: '{workspace:default}/src/theme.css' },
+      {
+        target: '{workspace:default}/src/theme.css',
+        range: { start: { line: 5, character: 14 }, end: { line: 5, character: 26 } },
+      },
+      { target: '{workspace:default}/src/%23missing.css' },
+      { target: '{workspace:default}/src/%23theme.css' },
+    ])
+
+    await fs.writeFile(
+      `${root}/package.json`,
+      JSON.stringify({ imports: { '#theme.css': './src/plain.css' } }),
+    )
+    expect((await doc.links())[0].target).toBe('{workspace:default}/src/plain.css')
   },
 })
 
