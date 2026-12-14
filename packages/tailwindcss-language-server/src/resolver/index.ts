@@ -1,14 +1,9 @@
-import * as fs from 'node:fs'
 import * as path from 'node:path'
-import {
-  CachedInputFileSystem,
-  ResolverFactory,
-  Resolver as BaseResolver,
-  FileSystem,
-} from 'enhanced-resolve'
+import { ResolverFactory, Resolver as BaseResolver, FileSystem } from 'enhanced-resolve'
 import { loadPnPApi, type PnpApi } from './pnp'
 import { loadTsConfig, type TSConfigApi } from './tsconfig'
 import { normalizeYarnPnPDriveLetter } from '../utils'
+import { CSS_RESOLVE_OPTIONS, createFileSystem } from './shared'
 
 export interface ResolverOptions {
   /**
@@ -123,7 +118,7 @@ export async function createResolver(opts: ResolverOptions): Promise<Resolver> {
     pnpApi = await loadPnPApi(opts.root)
   }
 
-  let fileSystem = opts.fileSystem ? opts.fileSystem : new CachedInputFileSystem(fs, 4000)
+  let fileSystem = opts.fileSystem ? opts.fileSystem : createFileSystem(4000)
 
   let tsconfig: TSConfigApi | null = null
 
@@ -159,22 +154,14 @@ export async function createResolver(opts: ResolverOptions): Promise<Resolver> {
   })
 
   let cssResolver = ResolverFactory.createResolver({
+    ...CSS_RESOLVE_OPTIONS,
     fileSystem,
-    extensions: ['.css'],
-    mainFields: ['style'],
-    conditionNames: ['style'],
     pnpApi,
-
-    // Given `foo/bar.css` try `./foo/bar.css` first before trying `foo/bar.css`
-    // as a module
-    preferRelative: true,
   })
 
   let absoluteCssResolver = ResolverFactory.createResolver({
+    ...CSS_RESOLVE_OPTIONS,
     fileSystem,
-    extensions: ['.css'],
-    mainFields: ['style'],
-    conditionNames: ['style'],
     pnpApi,
 
     // Used as a fallback when a file ends up importing itself

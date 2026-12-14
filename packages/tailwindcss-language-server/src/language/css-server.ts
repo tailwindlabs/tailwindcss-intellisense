@@ -1,3 +1,5 @@
+import * as path from 'node:path'
+import { create as createResolver, type ResolveFunctionAsync } from 'enhanced-resolve'
 import {
   getCSSLanguageService,
   LanguageSettings,
@@ -18,6 +20,7 @@ import { Utils, URI } from 'vscode-uri'
 import { getLanguageModelCache } from './languageModelCache'
 import { Stylesheet } from 'vscode-css-languageservice'
 import dlv from 'dlv'
+import { CSS_RESOLVE_OPTIONS, createFileSystem } from '../resolver/shared'
 import { rewriteCss } from './rewriting'
 
 export class CssServer {
@@ -135,6 +138,20 @@ export class CssServer {
         document: createVirtualCssDocument(document),
         settings: await getDocumentSettings(document),
       })
+    }
+
+    // @reference is already rewritten to @import. Leave url("#fragment") alone.
+    function isImportPath(text: string, offset: number) {
+      while (offset > 0) {
+        if (/\s/.test(text[offset - 1])) {
+          offset--
+        } else if (text.endsWith('*/', offset)) {
+          offset = text.lastIndexOf('/*', offset - 2)
+        } else {
+          break
+        }
+      }
+      return offset >= 7 && text.slice(offset - 7, offset).toLowerCase() === '@import'
     }
 
     function isInImportDirective(doc: TextDocument, pos: Position) {
@@ -308,14 +325,46 @@ export class CssServer {
       ),
     )
 
+    let resolveCss: ResolveFunctionAsync
     connection.onDocumentLinks(({ textDocument }) =>
-      withDocumentAndSettings(textDocument.uri, ({ document }) =>
-        cssLanguageService.findDocumentLinks2(
+      withDocumentAndSettings(textDocument.uri, async ({ document }) => {
+        let links = await cssLanguageService.findDocumentLinks2(
           document,
           stylesheets.get(document),
           getDocumentContext(document.uri, workspaceFolders),
-        ),
-      ),
+        )
+
+        if (links.length === 0) return links
+        let uri = URI.parse(document.uri)
+        if (uri.scheme !== 'file') return links
+
+        let base = path.dirname(uri.fsPath)
+        let text = document.getText()
+        let imports = new Map<string, string | undefined>()
+
+        for (let link of links) {
+          let ref = document.getText(link.range)
+          if (!/^["']#.+["']$/.test(ref)) continue
+          if (!isImportPath(text, document.offsetAt(link.range.start))) continue
+
+          let id = ref.slice(1, -1)
+          if (!imports.has(id)) {
+            // Cache only for this request so package.json edits take effect immediately.
+            resolveCss ??= createResolver({
+              ...CSS_RESOLVE_OPTIONS,
+              fileSystem: createFileSystem(0),
+            })
+            let target = await new Promise<string | false>((resolve) => {
+              // Read the file path without escaping literal # characters as fragments.
+              resolveCss(base, id, (_err, _id, result) => resolve(result?.path ?? false))
+            })
+            imports.set(id, target ? URI.file(target).toString() : undefined)
+          }
+          link.target = imports.get(id) ?? link.target
+        }
+
+        return links
+      }),
     )
 
     connection.onRenameRequest(({ textDocument, position, newName }) =>

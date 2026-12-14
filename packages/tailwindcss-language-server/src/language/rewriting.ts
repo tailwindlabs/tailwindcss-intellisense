@@ -42,7 +42,8 @@ export function rewriteCss(css: string) {
 
   css = css.replace(/@(custom-variant)(\s+[^{]+){/g, replaceWithStyleRule())
   css = css.replace(/@(variant)(\s+[^{]+){/g, replaceWithStyleRule())
-  css = css.replace(/@reference\s*([^;]{2,})/g, '@import    $1')
+  // Keep the whitespace after @reference so link ranges still point at the original text.
+  css = css.replace(/@reference([^;]{2,})/g, '@import   $1')
 
   css = css.replace(
     /@media(\s+screen\s*\([^)]+\))/g,
