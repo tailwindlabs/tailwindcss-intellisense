@@ -877,6 +877,26 @@ defineTest({
 })
 
 defineTest({
+  name: 'v4: Class function completions work beyond the first search range',
+  fs: {
+    'app.css': css`
+      @import 'tailwindcss';
+    `,
+  },
+  prepare: async ({ root }) => ({ client: await createClient({ root }) }),
+  handle: async ({ client }) => {
+    let document = await client.open({
+      settings: { tailwindCSS: { classFunctions: ['cn'] } },
+      lang: 'typescriptreact',
+      text: `//${'x'.repeat(16_000)}\ncn('bg-')`,
+    })
+
+    let completion = await document.completions({ line: 1, character: 7 })
+    expect(completion?.items.some((item) => item.label === 'bg-red-500')).toBe(true)
+  },
+})
+
+defineTest({
   name: 'v4: Completions show inside class functions in JS/TS contexts',
   fs: {
     'app.css': css`
