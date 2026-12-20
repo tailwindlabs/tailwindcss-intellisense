@@ -743,13 +743,14 @@ async function provideClassAttributeCompletions(
     if (!settings.classFunctions?.length) continue
     if (!isWithinRange(position, boundary.range)) continue
 
-    let str = document.getText(boundary.range)
-    let offset = document.offsetAt(boundary.range.start)
-    let fnMatches = matchClassFunctions(str, settings.classFunctions)
+    let boundaryText = document.getText(boundary.range)
+    // Attribute matches and the lexer use offsets relative to the search range.
+    let offset = document.offsetAt(boundary.range.start) - document.offsetAt(range.start)
+    let fnMatches = matchClassFunctions(boundaryText, settings.classFunctions)
 
     for (let match of fnMatches) {
-      if (match.index) match.index += offset
-      if (match.index > current) continue
+      match.index += offset
+      if (match.index < 0 || match.index >= str.length) continue
 
       matches.push(match)
     }
