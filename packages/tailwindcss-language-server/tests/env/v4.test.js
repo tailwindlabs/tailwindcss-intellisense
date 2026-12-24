@@ -605,6 +605,39 @@ defineTest({
 })
 
 defineTest({
+  name: 'Plugins can use package imports starting with `#/`',
+  skipNPM: true,
+  fs: {
+    'package.json': json`{ "type": "module", "imports": { "#/*": "./*" } }`,
+    'app.css': css`
+      @import 'tailwindcss';
+      @plugin './plugin.ts';
+    `,
+    'plugin.ts': js`
+      import { color } from '#/theme'
+      export default function ({ addUtilities }) {
+        addUtilities({ '.example': { color } })
+      }
+    `,
+    'theme.ts': js`export const color = 'red'`,
+  },
+  // Exercise the server's module resolution hook outside Vitest.
+  prepare: async ({ root }) => ({ client: await createClient({ root, mode: 'spawn', log: true }) }),
+  handle: async ({ client }) => {
+    let doc = await client.open({ lang: 'html', text: '<div class="example">' })
+    let hover = await doc.hover({ line: 0, character: 13 })
+    expect(hover?.contents).toEqual({
+      language: 'css',
+      value: dedent`
+        .example {
+          color: red;
+        }
+      `,
+    })
+  },
+})
+
+defineTest({
   // This test sometimes takes a really long time on Windows because… Windows.
   options: {
     retry: 3,
