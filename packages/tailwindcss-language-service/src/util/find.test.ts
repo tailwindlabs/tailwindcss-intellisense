@@ -544,6 +544,35 @@ test('Finds consecutive instances of a class function', async ({ expect }) => {
   ])
 })
 
+test('classFunctions can be called with type arguments', async ({ expect }) => {
+  let file = createDocument({
+    name: 'file.ts',
+    lang: 'typescript',
+    settings: {
+      tailwindCSS: {
+        classFunctions: ['cn'],
+      },
+    },
+    content: js`
+      let a = cn<Props>('flex')
+      let b = cn<{ key: 'value' }>('flex')
+      let c = cn<Record<string, Array<X>>>('flex')
+      let d = cn<() => void>('flex')
+      let e = cn<T>\`flex\`
+    `,
+  })
+
+  let classLists = await findClassListsInHtmlRange(file.state, file.doc, 'js')
+
+  expect(classLists).toEqual([
+    { classList: 'flex', range: range(0, 19, 0, 23) },
+    { classList: 'flex', range: range(1, 30, 1, 34) },
+    { classList: 'flex', range: range(2, 38, 2, 42) },
+    { classList: 'flex', range: range(3, 24, 3, 28) },
+    { classList: 'flex', range: range(4, 14, 4, 18) },
+  ])
+})
+
 test('classFunctions & classAttributes should not duplicate matches', async ({ expect }) => {
   let file = createDocument({
     name: 'file.jsx',
