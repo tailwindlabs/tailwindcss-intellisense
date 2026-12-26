@@ -2,7 +2,7 @@
 
 ## Prerelease
 
-- Nothing yet!
+- Support type arguments in `classFunctions` calls, e.g. `cn<T>(…)` ([#1539](https://github.com/tailwindlabs/tailwindcss-intellisense/issues/1539))
 
 ## 0.16.0
 
