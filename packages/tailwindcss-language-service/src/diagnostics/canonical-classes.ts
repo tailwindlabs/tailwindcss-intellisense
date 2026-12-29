@@ -1,7 +1,14 @@
+import { tokenize, TokenType } from '@csstools/css-tokenizer'
+import {
+  isTokenNode,
+  isSimpleBlockNode,
+  parseListOfComponentValues,
+} from '@csstools/css-parser-algorithms'
 import type { TextDocument } from 'vscode-languageserver-textdocument'
 import type { State, Settings } from '../util/state'
 import { type SuggestCanonicalClassesDiagnostic, DiagnosticKind } from './types'
 import { findClassListsInDocument, getClassNamesInClassList } from '../util/find'
+import { getCssBlocks } from '../util/language-blocks'
 
 export async function getSuggestCanonicalClassesDiagnostics(
   state: State,
@@ -18,6 +25,7 @@ export async function getSuggestCanonicalClassesDiagnostics(
 
   let classLists = await findClassListsInDocument(state, document)
 
+  let utilities: ReturnType<typeof getUtilityRanges>
   for (let classList of classLists) {
     let classNames = getClassNamesInClassList(classList, [])
 
@@ -44,6 +52,14 @@ export async function getSuggestCanonicalClassesDiagnostics(
 
       if (isCanonical) continue
 
+      // Applying the enclosing utility would create a circular dependency.
+      utilities ??= getUtilityRanges(state, document)
+      if (utilities.size > 0 && canonicalized) {
+        let name = canonicalized.split(':').pop().replace(/^!|!$/g, '')
+        let offset = document.offsetAt(className.range.start)
+        if (utilities.get(name)?.some(({ start, end }) => start <= offset && offset < end)) continue
+      }
+
       diagnostics.push({
         code: DiagnosticKind.SuggestCanonicalClasses,
         source: 'tailwindcss',
@@ -59,4 +75,35 @@ export async function getSuggestCanonicalClassesDiagnostics(
   }
 
   return diagnostics
+}
+
+function getUtilityRanges(state: State, document: TextDocument) {
+  let ranges = new Map<string, { start: number; end: number }[]>()
+  if (!document.getText().includes('@utility')) return ranges
+
+  for (let block of getCssBlocks(state, document)) {
+    let css = block.text
+    if (!css.includes('@utility')) continue
+
+    let offset = block.range ? document.offsetAt(block.range.start) : 0
+    let nameStart: number | null = null
+    for (let node of parseListOfComponentValues(tokenize({ css }))) {
+      if (isTokenNode(node) && node.value[1] === '@utility') {
+        nameStart = node.value[3] + 1
+        continue
+      }
+      if (nameStart === null) continue
+      if (!isSimpleBlockNode(node) || node.startToken[0] !== TokenType.OpenCurly) continue
+
+      // A utility name can span multiple CSS tokens (e.g. `foo-1/2`).
+      let name = css.slice(nameStart, node.startToken[2]).trim()
+      nameStart = null
+      if (!ranges.has(name)) ranges.set(name, [])
+      ranges.get(name).push({
+        start: offset + node.startToken[2],
+        end: offset + (node.endToken[0] === TokenType.EOF ? css.length : node.endToken[2]),
+      })
+    }
+  }
+  return ranges
 }

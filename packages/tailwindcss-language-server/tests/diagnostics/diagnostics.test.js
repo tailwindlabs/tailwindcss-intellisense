@@ -651,3 +651,42 @@ defineTest({
     expect(diagnostics).toHaveLength(2)
   },
 })
+
+// https://github.com/tailwindlabs/tailwindcss-intellisense/issues/1528
+defineTest({
+  name: 'Canonical class suggestions do not apply a utility to itself',
+  fs: {
+    'app.css': css`
+      @import 'tailwindcss';
+      @utility center-optical {
+        @apply -mt-[4%];
+      }
+    `,
+  },
+  prepare: async ({ root }) => ({
+    client: await createClient({
+      root,
+      settings: {
+        tailwindCSS: {
+          lint: { suggestCanonicalClasses: 'warning' },
+        },
+      },
+    }),
+  }),
+  handle: async ({ client }) => {
+    let doc = await client.open({
+      lang: 'css',
+      text: ['@utility center-optical { @apply -mt-[4%]; }', '.example { @apply -mt-[4%]; }'].join(
+        '\n',
+      ),
+    })
+
+    expect(await doc.diagnostics()).toMatchObject([
+      {
+        code: 'suggestCanonicalClasses',
+        range: { start: { line: 1, character: 18 } },
+        suggestions: ['center-optical'],
+      },
+    ])
+  },
+})
